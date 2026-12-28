@@ -7,6 +7,7 @@ Aplikasi papan taktik sepak bola dalam satu file (`index.html`).
 - Geser pemain dan bola, ubah nomor dan nama
 - Rekam langkah serangan lalu putar sebagai animasi
 - Perkiraan serangan otomatis dan mode bertahan (model sederhana berdasarkan jarak dan posisi lawan)
+- Pilihan jumlah operan (1-6) dan 3 pola siap pakai
 - Simpan otomatis di browser, ekspor/impor JSON, simpan gambar PNG
 
 ## Memasang di GitHub Pages

@@ -46,6 +46,7 @@ button.main{background:var(--bib);border-color:var(--bib);color:#201000}
 <div id="msg" aria-live="polite"></div>
 <h2>Analisis otomatis</h2>
 <label>Mode <select id="mode"><option value="att">Menyerang</option><option value="def">Bertahan</option></select></label>
+<label>Jumlah operan <select id="passes"><option value="0">Otomatis</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
 <label id="blockbox" hidden>Gaya bertahan <select id="block"><option value="330">Pressing tinggi</option><option value="480" selected>Blok tengah</option><option value="640">Blok rendah</option></select></label>
 <div class="row"><button id="shape" hidden>Atur posisi bertahan</button><button class="main" id="predict">Perkirakan serangan</button></div>
 <div id="ideas" aria-live="polite"></div>
@@ -192,42 +193,68 @@ function react(A,D,to,at){
   });
   return[na,nd];
 }
-function analyse(A,D,ball){
+function quality(from,to,D){
+  return .95*clamp((lane(from,to,D)-18)/55,.05,1)*clamp(Math.min(...D.map(f=>dist(f,to)))/70,.2,1)*(dist(from,to)>350?.7:1);
+}
+function shot(from,D){
+  return clamp(.5*Math.exp(-(dist(from,[340,30])-80)/170),.01,.5)*clamp((lane(from,[340,30],D.slice(1))-15)/50,.15,1);
+}
+function analyse(A,D,ball,want){
   let start=1;A.forEach((p,i)=>{if(dist(p,ball)<dist(A[start],ball))start=i});
-  const best={},first={p:A,d:D,b:[...ball]};
-  function search(who,A,D,chance,path,frames){
-    const from=A[who],d=dist(from,[340,30]);
-    if(d<330){
-      const xg=clamp(.5*Math.exp(-(d-80)/170),.01,.5)*clamp((lane(from,[340,30],D.slice(1))-15)/50,.15,1);
-      const key=who+'-'+(path.length>1?path[path.length-2]:''),score=chance*xg;
-      if(!best[key]||score>best[key].score)best[key]={score,chance,start,path,frames};
-    }
-    if(path.length>3)return;
-    const off=Math.min(D.map(f=>f[1]).sort((a,b)=>a-b)[1],500,from[1]);
-    for(let i=1;i<11;i++){
-      if(i===start||path.includes(i)||A[i][1]<off-5)continue;
-      for(const run of [0,110]){
-        const to=[A[i][0],Math.max(60,A[i][1]-run)];
-        const q=.95*clamp((lane(from,to,D)-18)/55,.05,1)*clamp(Math.min(...D.map(f=>dist(f,to)))/70,.2,1)*(dist(from,to)>350?.7:1);
-        if(chance*q<=.1)continue;
-        const [na,nd]=react(A,D,i,to);
-        search(i,na,nd,chance*q,[...path,i],[...frames,{p:na,d:nd,b:[to[0]+22,to[1]-22]}]);
+  const best={};
+  let level=[{who:start,A,D,chance:1,path:[],frames:[{p:A,d:D,b:[...ball]}]}];
+  for(let n=0;n<=(want||4)&&level.length;n++){
+    const next=[];
+    for(const st of level){
+      const from=st.A[st.who];
+      if((!want||n===want)&&dist(from,[340,30])<330){
+        const key=st.who+'-'+st.path[n-2],score=st.chance*shot(from,st.D);
+        if(!best[key]||score>best[key].score)best[key]={score,chance:st.chance,passes:n,names:[start,...st.path],frames:st.frames};
+      }
+      if(n===(want||4))continue;
+      const off=Math.min(st.D.map(f=>f[1]).sort((a,b)=>a-b)[1],500,from[1]);
+      for(let i=1;i<11;i++){
+        if(i===st.who||(n<4&&(i===start||st.path.includes(i)))||st.A[i][1]<off-5)continue;
+        for(const run of [0,110]){
+          const to=[st.A[i][0],Math.max(60,st.A[i][1]-run)],chance=st.chance*quality(from,to,st.D);
+          if(chance<=.03)continue;
+          const [p,d]=react(st.A,st.D,i,to);
+          next.push({who:i,A:p,D:d,chance,path:[...st.path,i],frames:[...st.frames,{p,d,b:[to[0]+22,to[1]-22]}],rank:chance*Math.exp(-dist(to,[340,30])/250)});
+        }
       }
     }
+    level=next.sort((a,b)=>b.rank-a.rank).slice(0,80);
   }
-  search(start,A,D,1,[],[first]);
   return Object.values(best).sort((a,b)=>b.score-a.score).slice(0,3);
+}
+// pola siap pakai, sama dengan file JSON: [posisi awal khusus, [gerakan, penerima bola]]
+const BASE=[[340,930],[115,740],[265,760],[415,760],[565,740],[190,520],[340,600],[490,520],[110,300],[340,260],[570,300]];
+const PATTERNS=[
+['Umpan tarik',{},[[{4:[590,520],10:[520,240],7:[470,400]},7],[{10:[560,170],4:[610,330],9:[320,200]},10],[{10:[470,75],9:[350,190],8:[260,120],5:[250,260]},10],[{9:[360,150],8:[270,90]},9]]],
+['Terobosan tengah',{},[[{5:[210,450],9:[330,320]},5],[{9:[320,330],7:[430,380]},9],[{7:[410,310],8:[180,220]},7],[{8:[270,110],10:[480,150]},8]]],
+['Serangan balik',{6:[340,700],8:[140,480],9:[350,450],10:[540,480]},[[{9:[340,430],10:[560,330],8:[130,330]},9],[{10:[540,240],8:[170,230],9:[340,350]},10],[{10:[490,160],8:[280,130],9:[360,240]},8]]]];
+function pattern([title,first,moves]){
+  let A=BASE.map((p,i)=>first[i]||p),D=foes().map(p=>[...p]),who=6,chance=1;
+  const frames=[{p:A,d:D,b:[A[6][0]+22,A[6][1]-22]}],names=[6];
+  for(const [m,to] of moves){
+    const next=A.map((p,i)=>m[i]||p),b=[next[to][0]+22,next[to][1]-22];
+    if(to!==who){chance*=quality(A[who],next[to],D);names.push(to);who=to}
+    D=D.map(([x,y],i)=>[Math.round(x+(b[0]-x)*(i?.2:.08)),i?Math.round(y+(Math.min(y,Math.max(90,b[1]-60))-y)*.5):y]);
+    A=next;frames.push({p:A,d:D,b});
+  }
+  return{title,chance,score:chance*shot(A[who],D),passes:names.length-1,names,frames};
 }
 function predict(){
   stop();
-  const def=S.mode==='def',P=S.players.map(p=>[p.x,p.y]),D=foes().map(p=>[...p]);
-  const top=def?analyse(flip(D),flip(P),flip([S.ball])[0]):analyse(P,D,S.ball);
+  const def=S.mode==='def',want=+$('passes').value,P=S.players.map(p=>[p.x,p.y]),D=foes().map(p=>[...p]);
+  const auto=def?analyse(flip(D),flip(P),flip([S.ball])[0],want):analyse(P,D,S.ball,want);
+  const ready=def?[]:PATTERNS.map(pattern).filter(o=>!want||o.passes===want);
   const box=$('ideas');box.textContent='';
-  if(!top.length){box.textContent=def?'Pertahanan aman: lawan belum punya jalur ke jarak tembak.':'Belum ada jalur aman ke jarak tembak. Geser bola atau pemain, lalu coba lagi.';return}
   const tag=i=>def?'Lawan '+(i+1):'#'+S.players[i].num+(S.players[i].who?' '+S.players[i].who:'');
-  top.forEach((o,n)=>{
+  const head=t=>{const h=document.createElement('h2');h.textContent=t;box.append(h)};
+  const offer=o=>{
     const b=document.createElement('button');
-    b.textContent=(n+1)+'. '+[o.start,...o.path].map(tag).join(' ke ')+', tembak. Bola sampai '+Math.round(o.chance*100)+'%, '+(def?'kita berhasil bertahan '+(100-Math.round(o.score*100)):'peluang gol '+Math.round(o.score*100))+'%';
+    b.textContent=(o.title?o.title+' | ':'')+'Operan: '+o.passes+' | '+o.names.map(tag).join(' ke ')+' | Bola sampai '+Math.round(o.chance*100)+'% | '+(def?'Berhasil bertahan '+(100-Math.round(o.score*100)):'Peluang gol '+Math.round(o.score*100))+'%';
     b.onclick=()=>{
       if(S.steps.length&&!S.auto&&!confirm('Ganti langkah yang sudah disimpan?'))return;
       const end=o.frames[o.frames.length-1];
@@ -236,7 +263,11 @@ function predict(){
       S.auto=true;store();$('play').click();
     };
     box.append(b);
-  });
+  };
+  if(ready.length){head('Pola siap pakai');ready.forEach(offer)}
+  head(def?'Ancaman lawan':'Sesuai posisi sekarang');
+  if(auto.length)auto.forEach(offer);
+  else box.append('Belum ada jalur dengan jumlah operan itu. Ubah jumlah operan atau geser bola.');
 }
 function shape(){
   stop();
@@ -258,6 +289,7 @@ function modeUI(){
 $('mode').onchange=e=>{stop();S.mode=e.target.value;if(S.auto){S.steps=[];S.auto=false}S.opp=$('opp').checked=true;modeUI();draw();store()};
 $('block').onchange=e=>{S.block=e.target.value;shape()};
 $('shape').onclick=shape;
+$('passes').onchange=()=>{$('ideas').textContent=''};
 $('predict').onclick=()=>{S.opp=$('opp').checked=true;predict();draw();store()};
 let saved;try{saved=JSON.parse(localStorage.getItem('papan-taktik'))}catch(e){}
 if(valid(saved)){S=saved;sync()}else{apply();fields();modeUI()}
