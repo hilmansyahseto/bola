@@ -32,6 +32,7 @@ button.main{background:var(--bib);border-color:var(--bib);color:#201000}
 <section id="pitch"><canvas id="c" width="680" height="1000" aria-label="Lapangan taktik"></canvas></section>
 <aside>
 <h1>Papan taktik</h1>
+<p><a href="manager.html" style="color:inherit">Buka Mode Manajer</a></p>
 <label>Nama taktik <input type="text" id="name" value="Taktik 1"></label>
 <label>Formasi <select id="form"></select></label>
 <label>Mentalitas <select id="ment"><option value="80">Bertahan</option><option value="0" selected>Seimbang</option><option value="-80">Menyerang</option></select></label>
@@ -43,10 +44,11 @@ button.main{background:var(--bib);border-color:var(--bib);color:#201000}
 <p>Geser pemain dan bola, lalu simpan sebagai satu langkah. Ulangi sampai tembakan.</p>
 <div class="row"><button class="main" id="add">Simpan langkah</button><button id="play">Putar</button><button id="undo">Hapus langkah terakhir</button></div>
 <label>Kecepatan <input type="range" id="speed" min="0.5" max="2" step="0.25" value="1"></label>
-<div id="msg" aria-live="polite"></div>
+<div class="row" style="margin-top:6px"><button id="prev">Langkah sebelumnya</button><button id="next">Langkah berikutnya</button></div>
+<div id="msg" aria-live="polite" style="white-space:pre-line"></div>
 <h2>Analisis otomatis</h2>
 <label>Mode <select id="mode"><option value="att">Menyerang</option><option value="def">Bertahan</option></select></label>
-<label>Jumlah operan (1-10, kosongkan untuk otomatis) <input type="number" id="passes" min="1" max="10" inputmode="numeric" style="width:100%"></label>
+<label>Jumlah operan (1-20, kosongkan untuk otomatis) <input type="number" id="passes" min="1" max="20" inputmode="numeric" style="width:100%"></label>
 <label><input type="checkbox" id="canblock" checked> Lawan bisa memblok bola</label>
 <label id="blockbox" hidden>Gaya bertahan <select id="block"><option value="330">Pressing tinggi</option><option value="480" selected>Blok tengah</option><option value="640">Blok rendah</option></select></label>
 <div class="row"><button id="shape" hidden>Atur posisi bertahan</button><button class="main" id="predict">Perkirakan serangan</button></div>
@@ -104,6 +106,15 @@ function draw(){
     g.setLineDash([10,8]);g.strokeStyle='#ffd23f';
     g.beginPath();path.forEach((s,i)=>i?g.lineTo(...s.b):g.moveTo(...s.b));g.stroke();g.setLineDash([]);
   }
+  if(now.from){
+    for(const [side,color] of [['p','#ffb066'],['d','#9fc3ff']]){
+      if(side==='d'&&!S.opp)continue;
+      const A=now.from[side]||foes(),Z=now[side]||foes();
+      g.strokeStyle=color;g.lineWidth=4;g.setLineDash(side==='d'?[8,8]:[]);
+      A.forEach((q,k)=>{g.beginPath();g.moveTo(...q);g.lineTo(...Z[k]);g.stroke()});
+    }
+    g.setLineDash([]);g.strokeStyle='#ffd23f';g.lineWidth=4;g.beginPath();g.moveTo(...now.from.b);g.lineTo(...now.b);g.stroke();
+  }
   if(S.opp)(now.d||foes()).forEach((p,i)=>dot(p[0],p[1],'#1d2b53',i+1));
   now.p.forEach((p,i)=>dot(p[0],p[1],'#ff7a1a',S.players[i].num,S.players[i].who,!view&&i===sel));
   g.beginPath();g.arc(now.b[0],now.b[1],12,0,7);g.fillStyle='#ffd23f';g.fill();g.lineWidth=3;g.strokeStyle='#14251c';g.stroke();
@@ -157,28 +168,43 @@ function blocker(v,a,z){
   return(S.mode==='def'?v.p:v.d).findIndex((q,i)=>(i||!shot)&&Math.hypot(q[0]-v.b[0],q[1]-v.b[1])<30);
 }
 function firstBlock(steps){
-  for(let i=0;i<steps.length-1;i++)for(let t=0;t<=1;t+=.02){
+  for(let i=0;i<steps.length-1;i++)for(let t=0;t<=1;t+=.04){
     if(blocker(frameAt(steps[i],steps[i+1],t),steps[i],steps[i+1])>=0)return i+1;
   }
   return 0;
 }
-$('play').onclick=()=>{
+let cur=0;
+function explain(a,z,n){
+  const def=S.mode==='def',atk=def?'d':'p',opp=def?'p':'d';
+  const name=(side,k)=>side==='p'?'#'+S.players[k].num:'lawan '+(k+1);
+  const near=(list,pt)=>list.reduce((m,q,k)=>Math.hypot(q[0]-pt[0],q[1]-pt[1])<Math.hypot(list[m][0]-pt[0],list[m][1]-pt[1])?k:m,0);
+  const A=a[atk]||foes(),Z=z[atk]||foes(),D=z[opp]||foes();
+  const from=near(A,a.b),to=near(Z,z.b),shot=z.b[1]<=25||z.b[1]>=975;
+  const runs=Z.map((q,k)=>[k,Math.hypot(q[0]-A[k][0],q[1]-A[k][1])]).filter(x=>x[1]>35&&x[0]!==to).sort((x,y)=>y[1]-x[1]).slice(0,3).map(x=>name(atk,x[0]));
+  return'Langkah '+n+': '+(shot?name(atk,from)+' menembak':from===to?name(atk,from)+' menggiring bola':name(atk,from)+' mengoper ke '+name(atk,to))
+    +(runs.length?'\nLari tanpa bola: '+runs.join(', '):'')
+    +(shot?'':'\nBertahan: '+name(opp,near(D,z.b))+' paling dekat menekan bola');
+}
+function play(first,single){
   stop();const s=S.steps;
-  if(s.length<2){say('Simpan minimal 2 langkah dulu.');return}
-  const dur=s.slice(1).map((n,i)=>(Math.max(.5,Math.hypot(n.b[0]-s[i].b[0],n.b[1]-s[i].b[1])/330)+.2)*1000);
-  let i=0,u=0,last;
+  if(s.length<2){say('Simpan minimal 2 langkah, atau pilih jalur di Analisis otomatis.');return}
+  let i=Math.max(0,Math.min(first,s.length-2)),u=0,last;
   const tick=now=>{
-    u+=(now-(last??now))*$('speed').value/dur[i];last=now;
-    const t=Math.min(u,1),a=s[i],z=s[i+1];
-    view=frameAt(a,z,t);
+    const a=s[i],z=s[i+1],ms=(Math.max(.5,Math.hypot(z.b[0]-a.b[0],z.b[1]-a.b[1])/330)+.4)*1000;
+    u+=(now-(last??now))*$('speed').value/ms;last=now;
+    const t=Math.min(u,1);view=frameAt(a,z,t);view.from=a;cur=i+1;
+    const text=explain(a,z,i+1)+' ('+(i+1)+'/'+(s.length-1)+')';
     const k=blocker(view,a,z);
-    if(k>=0){view.blocked=true;draw();say('Bola diblok '+(S.mode==='def'?'pemain kita':'lawan')+' nomor '+(S.mode==='def'?S.players[k].num:k+1)+' pada langkah '+(i+2)+'.');return}
-    draw();say('Langkah '+(i+2)+' dari '+s.length);
-    if(u>=1){u=0;i++}
+    if(k>=0){view.blocked=true;draw();say(text+'\nBola diblok '+(S.mode==='def'?'pemain kita #'+S.players[k].num:'lawan '+(k+1))+'.');return}
+    draw();if($('msg').textContent!==text)say(text);
+    if(u>=1){u=0;i++;if(single)return}
     if(i<s.length-1)raf=requestAnimationFrame(tick);
   };
   raf=requestAnimationFrame(tick);
-};
+}
+$('play').onclick=()=>{cur=0;play(0)};
+$('next').onclick=()=>play(cur>=S.steps.length-1?0:cur,true);
+$('prev').onclick=()=>play(cur-2,true);
 function download(href,name){const a=document.createElement('a');a.href=href;a.download=name;a.click()}
 $('save').onclick=()=>download('data:application/json,'+encodeURIComponent(JSON.stringify(S)),(S.name||'taktik')+'.json');
 $('png').onclick=()=>download(cv.toDataURL('image/png'),(S.name||'taktik')+'.png');
@@ -210,7 +236,7 @@ function react(A,D,to,at){
   const near=D.map((p,i)=>i).slice(1).sort((a,b)=>dist(D[a],at)-dist(D[b],at));
   const nd=D.map((p,i)=>{
     if(i===0)return[340+(at[0]-340)*.3,p[1]];
-    if(i===near[0])return toward(p,[at[0],at[1]-25],.7,95);
+    if(i===near[0])return toward(p,[at[0],at[1]-55],.7,95);
     if(i===near[1])return toward(p,[(at[0]+340)/2,at[1]-70],.6,75);
     return toward(p,[p[0]+(at[0]-p[0])*.3,Math.min(p[1],Math.max(90,at[1]-60))],.6,55);
   });
@@ -222,7 +248,9 @@ function quality(from,to,D){
 function shot(from,D){
   return clamp(.5*Math.exp(-(dist(from,[340,30])-80)/170),.01,.5)*clamp((lane(from,[340,30],D.slice(1))-15)/50,.15,1);
 }
+const mirror=f=>({p:flip(f.d),d:flip(f.p),b:flip([f.b])[0]});
 function analyse(A,D,ball,want){
+  const def=S.mode==='def';
   let start=1;A.forEach((p,i)=>{if(dist(p,ball)<dist(A[start],ball))start=i});
   const best={};
   let level=[{who:start,A,D,chance:1,path:[],frames:[{p:A,d:D,b:[...ball]}]}];
@@ -240,9 +268,11 @@ function analyse(A,D,ball,want){
         if(i===st.who||(n<4&&(i===start||st.path.includes(i)))||st.A[i][1]<off-5)continue;
         for(const run of [0,110]){
           const to=[st.A[i][0],Math.max(60,st.A[i][1]-run)],chance=st.chance*quality(from,to,st.D);
-          if(chance<=.001)continue;
+          if(chance<=1e-12)continue;
           const [p,d]=react(st.A,st.D,i,to);
-          next.push({who:i,A:p,D:d,chance,path:[...st.path,i],frames:[...st.frames,{p,d,b:[to[0]+22,to[1]-22]}],rank:chance*Math.exp(-dist(to,[340,30])/250)});
+          const nf={p,d,b:[to[0]+22,to[1]-22]},pf=st.frames[st.frames.length-1];
+          if(firstBlock(def?[pf,nf].map(mirror):[pf,nf]))continue;
+          next.push({who:i,A:p,D:d,chance,path:[...st.path,i],frames:[...st.frames,nf],rank:chance*Math.exp(-dist(to,[340,30])/250)});
         }
       }
     }
@@ -269,7 +299,7 @@ function pattern([title,first,moves]){
 }
 function predict(){
   stop();
-  const def=S.mode==='def',want=Math.max(0,Math.min(10,Math.round(+$('passes').value||0))),P=S.players.map(p=>[p.x,p.y]),D=foes().map(p=>[...p]);
+  const def=S.mode==='def',want=Math.max(0,Math.min(20,Math.round(+$('passes').value||0))),P=S.players.map(p=>[p.x,p.y]),D=foes().map(p=>[...p]);
   const auto=def?analyse(flip(D),flip(P),flip([S.ball])[0],want):analyse(P,D,S.ball,want);
   const ready=def?[]:PATTERNS.map(pattern).filter(o=>!want||o.passes===want);
   const box=$('ideas');box.textContent='';
@@ -287,7 +317,7 @@ function predict(){
       const end=o.frames[o.frames.length-1];
       const steps=[...o.frames,{p:end.p,d:end.d,b:[340,20]}];
       S.steps=def?steps.map(f=>({p:flip(f.d),d:flip(f.p),b:flip([f.b])[0]})):steps;
-      S.auto=true;store();$('play').click();
+      S.auto=true;store();play(0);
     };
     box.append(b);
   };
