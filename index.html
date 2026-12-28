@@ -227,7 +227,7 @@ function predict(){
   const tag=i=>def?'Lawan '+(i+1):'#'+S.players[i].num+(S.players[i].who?' '+S.players[i].who:'');
   top.forEach((o,n)=>{
     const b=document.createElement('button');
-    b.textContent=(n+1)+'. '+[o.start,...o.path].map(tag).join(' ke ')+', tembak. Bola sampai '+Math.round(o.chance*100)+'%, peluang gol '+Math.round(o.score*100)+'%';
+    b.textContent=(n+1)+'. '+[o.start,...o.path].map(tag).join(' ke ')+', tembak. Bola sampai '+Math.round(o.chance*100)+'%, '+(def?'kita berhasil bertahan '+(100-Math.round(o.score*100)):'peluang gol '+Math.round(o.score*100))+'%';
     b.onclick=()=>{
       if(S.steps.length&&!S.auto&&!confirm('Ganti langkah yang sudah disimpan?'))return;
       const end=o.frames[o.frames.length-1];
