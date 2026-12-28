@@ -9,6 +9,7 @@ Aplikasi papan taktik sepak bola dalam satu file (`index.html`).
 - Perkiraan serangan otomatis dan mode bertahan (model sederhana berdasarkan jarak dan posisi lawan)
 - Pilihan jumlah operan (1-20) isian sendiri, simulasi bola diblok dan 3 pola siap pakai
 - Jejak gerak, penjelasan per langkah, maju/mundur satu langkah
+- Peluang gol langsung dan saringan peluang gol minimal
 - Simpan otomatis di browser, ekspor/impor JSON, simpan gambar PNG
 
 ## Mode Manajer

@@ -29,7 +29,7 @@ button.main{background:var(--bib);border-color:var(--bib);color:#201000}
 </head>
 <body>
 <main>
-<section id="pitch"><canvas id="c" width="680" height="1000" aria-label="Lapangan taktik"></canvas></section>
+<section id="pitch"><canvas id="c" width="680" height="1000" aria-label="Lapangan taktik"></canvas><p id="meter" style="font-size:18px;font-weight:600"></p></section>
 <aside>
 <h1>Papan taktik</h1>
 <p><a href="manager.html" style="color:inherit">Buka Mode Manajer</a></p>
@@ -49,6 +49,7 @@ button.main{background:var(--bib);border-color:var(--bib);color:#201000}
 <h2>Analisis otomatis</h2>
 <label>Mode <select id="mode"><option value="att">Menyerang</option><option value="def">Bertahan</option></select></label>
 <label>Jumlah operan (1-20, kosongkan untuk otomatis) <input type="number" id="passes" min="1" max="20" inputmode="numeric" style="width:100%"></label>
+<label>Peluang gol minimal (%, 0-50) <input type="number" id="mingoal" min="0" max="50" inputmode="numeric" placeholder="0" style="width:100%"></label>
 <label><input type="checkbox" id="canblock" checked> Lawan bisa memblok bola</label>
 <label id="blockbox" hidden>Gaya bertahan <select id="block"><option value="330">Pressing tinggi</option><option value="480" selected>Blok tengah</option><option value="640">Blok rendah</option></select></label>
 <div class="row"><button id="shape" hidden>Atur posisi bertahan</button><button class="main" id="predict">Perkirakan serangan</button></div>
@@ -118,6 +119,9 @@ function draw(){
   if(S.opp)(now.d||foes()).forEach((p,i)=>dot(p[0],p[1],'#1d2b53',i+1));
   now.p.forEach((p,i)=>dot(p[0],p[1],'#ff7a1a',S.players[i].num,S.players[i].who,!view&&i===sel));
   g.beginPath();g.arc(now.b[0],now.b[1],12,0,7);g.fillStyle='#ffd23f';g.fill();g.lineWidth=3;g.strokeStyle='#14251c';g.stroke();
+  const def=S.mode==='def',D=now.d||foes();
+  const pct=Math.round(shot(def?flip([now.b])[0]:now.b,def?flip(now.p):D)*100);
+  $('meter').textContent=(def?'Peluang gol lawan':'Peluang gol')+' jika menembak dari posisi bola: '+pct+'%';
   if(now.blocked){
     const [x,y]=now.b;g.strokeStyle='#ff3b30';g.lineWidth=6;g.beginPath();g.arc(x,y,34,0,7);g.stroke();
     g.fillStyle='#fff';g.font='700 34px "Barlow Condensed",sans-serif';g.textAlign='center';g.fillText('Diblok',clamp(x,60,620),y<80?y+60:y-52);
@@ -321,9 +325,13 @@ function predict(){
     };
     box.append(b);
   };
-  if(ready.length){head('Pola siap pakai');ready.forEach(offer)}
+  const min=Math.max(0,Math.min(50,+$('mingoal').value||0));
+  const enough=o=>Math.round(o.score*100)>=min;
+  const readyOk=ready.filter(enough),autoOk=auto.filter(enough);
+  if(readyOk.length){head('Pola siap pakai');readyOk.forEach(offer)}
   head(def?'Ancaman lawan':'Sesuai posisi sekarang');
-  if(auto.length)auto.forEach(offer);
+  if(autoOk.length)autoOk.forEach(offer);
+  else if(auto.length)box.append('Tidak ada jalur dengan peluang gol minimal '+min+'%. Peluang tertinggi saat ini '+Math.round(auto[0].score*100)+'%. Turunkan angkanya atau geser pemain.');
   else box.append('Belum ada jalur dengan jumlah operan itu. Ubah jumlah operan atau geser bola.');
 }
 function shape(){
@@ -346,7 +354,7 @@ function modeUI(){
 $('mode').onchange=e=>{stop();S.mode=e.target.value;if(S.auto){S.steps=[];S.auto=false}S.opp=$('opp').checked=true;modeUI();draw();store()};
 $('block').onchange=e=>{S.block=e.target.value;shape()};
 $('shape').onclick=shape;
-$('canblock').onchange=$('passes').oninput=()=>{$('ideas').textContent=''};
+$('mingoal').oninput=$('canblock').onchange=$('passes').oninput=()=>{$('ideas').textContent=''};
 $('predict').onclick=()=>{S.opp=$('opp').checked=true;predict();draw();store()};
 let saved;try{saved=JSON.parse(localStorage.getItem('papan-taktik'))}catch(e){}
 if(valid(saved)){S=saved;sync()}else{apply();fields();modeUI()}
