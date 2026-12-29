@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mode Manajer</title>
+<style>
+:root{--bg:#eef2ee;--fg:#14251c;--box:#fff;--line:#c5d1c8}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1c16;--fg:#eaf2ec;--box:#182a21;--line:#31483b;color-scheme:dark}}
+body{margin:0 auto;max-width:760px;padding:12px;background:var(--bg);color:var(--fg);font:15px system-ui,sans-serif}
+button,select{font:inherit;color:var(--fg);background:var(--box);border:1px solid var(--line);border-radius:6px;padding:8px 10px;cursor:pointer}
+button.on,button.main{background:#ff7a1a;color:#201000;font-weight:700}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}
+td,th{padding:6px;border-bottom:1px solid var(--line);text-align:left}
+label{display:block;margin:8px 0}a{color:inherit}
+#score{font-size:24px;font-weight:700;margin:12px 0}
+</style></head><body>
+<h1>Mode Manajer</h1><a href="index.html">Buka papan taktik</a>
+<div id="info"></div><nav id="nav"></nav><main id="view"></main>
+<script>
+const $=id=>document.getElementById(id),rnd=(a,b)=>a+Math.floor(Math.random()*(b-a+1)),pick=a=>a[rnd(0,a.length-1)];
+const CLUBS=['Klub Anda','Barito FC','Meratus United','Kayutangi City','Sungai Raya','Intan Martapura','Pelaihari Putra','Amuntai Rovers'];
+const A=['Andi','Budi','Rizal','Fajar','Dimas','Yoga','Arif','Hendra','Rudi','Eko','Ilham','Reza'],B=['Saputra','Pratama','Hidayat','Ramadhan','Wijaya','Nugroho','Maulana','Setiawan'];
+const F={'4-3-3':[4,3,3],'4-4-2':[4,4,2],'3-5-2':[3,5,2],'5-3-2':[5,3,2],'3-4-3':[3,4,3]};
+const player=(pos,base)=>{const r=base+rnd(-8,8);return{id:Math.random().toString(36).slice(2),name:pick(A)+' '+pick(B),pos,r,fit:100,goals:0,price:Math.max(5,(r-50)*3)}};
+function fresh(){
+  const squad=['GK','GK','DF','DF','DF','DF','DF','DF','MF','MF','MF','MF','MF','FW','FW','FW','FW'].map(p=>player(p,66));
+  const s={squad,form:'4-3-3',ment:1,press:1,money:120,round:0,season:1,xi:[],market:[],table:CLUBS.map((n,i)=>({n,str:i?rnd(60,74):0,P:0,W:0,D:0,L:0,GF:0,GA:0,pts:0}))};
+  restock(s);auto(s);return s;
+}
+function restock(s){s.market=['GK','DF','MF','FW','FW','MF'].map(p=>player(p,72))}
+function auto(s){
+  const [d,m,f]=F[s.form];
+  s.xi=Object.entries({GK:1,DF:d,MF:m,FW:f}).flatMap(([pos,n])=>s.squad.filter(p=>p.pos===pos).sort((a,b)=>b.r*b.fit-a.r*a.fit).slice(0,n).map(p=>p.id));
+}
+let S,tab='Skuad',timer=0;
+try{S=JSON.parse(localStorage.getItem('mode-manajer'))}catch(e){}
+if(!S||!S.table)S=fresh();
+const save=()=>{try{localStorage.setItem('mode-manajer',JSON.stringify(S))}catch(e){}};
+const eleven=()=>S.squad.filter(p=>S.xi.includes(p.id));
+function power(pos){
+  const need={GK:1,DF:F[S.form][0],MF:F[S.form][1],FW:F[S.form][2]}[pos];
+  const list=eleven().filter(p=>p.pos===pos).slice(0,need);
+  return list.reduce((t,p)=>t+p.r*(.6+.4*p.fit/100),0)/need;
+}
+// jadwal putaran: metode lingkaran, dua putaran
+function fixtures(r){
+  const rest=[1,2,3,4,5,6,7],k=r%7;const order=[0,...rest.slice(k),...rest.slice(0,k)];
+  return[0,1,2,3].map(i=>[order[i],order[7-i]]);
+}
+function record(i,gf,ga){const t=S.table[i];t.P++;t.GF+=gf;t.GA+=ga;if(gf>ga){t.W++;t.pts+=3}else if(gf<ga)t.L++;else{t.D++;t.pts++}}
+const goals=x=>{let g=0;for(let i=0;i<6;i++)if(Math.random()<x/6)g++;return g};
+function play(){
+  if(eleven().length!==11){$('log').textContent='Pilih tepat 11 pemain di menu Skuad.';return}
+  if(!eleven().some(p=>p.pos==='GK')){$('log').textContent='Susunan belum punya kiper.';return}
+  $('go').disabled=true;
+  const fx=fixtures(S.round),mine=fx.find(f=>f[0]===0),opp=S.table[mine[1]];
+  let min=0,us=0,them=0,shots=[0,0];const lines=[];
+  timer=setInterval(()=>{
+    min+=3;
+    const ment=+$('ment').value,press=+$('press').value;
+    const att=(power('FW')+power('MF'))/2,def=(power('DF')+power('MF')+power('GK'))/3;
+    const mineP=.13*Math.pow(att/opp.str,3)*(.75+ment*.25)*(.9+press*.1);
+    const oppP=.13*Math.pow(opp.str/Math.max(def,1),3)*(.75+ment*.2)*(1.1-press*.1);
+    for(const [side,p] of [[0,mineP],[1,oppP]]){
+      if(Math.random()>p*2)continue;
+      shots[side]++;
+      const shooter=pick(eleven().filter(x=>x.pos!=='GK'&&(x.pos!=='DF'||Math.random()<.3)).concat(eleven().filter(x=>x.pos==='FW')));
+      const who=side?opp.n:(shooter||eleven()[0]).name;
+      if(Math.random()<.2){side?them++:us++;if(!side&&shooter)shooter.goals++;lines.unshift(min+"' GOL! "+who)}
+      else lines.unshift(min+"' "+who+' '+pick(['menembak melebar','digagalkan kiper','diblok bek','membentur tiang']));
+    }
+    eleven().forEach(p=>p.fit=Math.max(30,p.fit-.25-press*.2));
+    $('score').textContent=CLUBS[0]+' '+us+' - '+them+' '+opp.n+" ("+min+"')";
+    $('log').innerText='Tembakan '+shots[0]+' - '+shots[1]+'\n'+lines.join('\n');
+    if(min<90)return;
+    clearInterval(timer);
+    record(0,us,them);record(mine[1],them,us);
+    fx.filter(f=>f!==mine).forEach(([a,b])=>{const x=S.table[a],y=S.table[b],g=goals(1.4*x.str/y.str),h=goals(1.4*y.str/x.str);record(a,g,h);record(b,h,g)});
+    S.money+=us>them?30:us===them?15:8;
+    S.squad.forEach(p=>{if(!S.xi.includes(p.id))p.fit=Math.min(100,p.fit+30);else p.fit=Math.min(100,p.fit+15)});
+    S.round++;if(S.round%4===0)restock(S);save();header();
+  },400);
+}
+function header(){$('info').textContent='Musim '+S.season+' | Pekan '+Math.min(S.round+1,14)+'/14 | Kas Rp'+S.money+' juta'}
+const table=(head,rows)=>'<div class="scroll"><table><tr>'+head.map(h=>'<th>'+h+'</th>').join('')+'</tr>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</table></div>';
+const standings=()=>[...S.table].sort((a,b)=>b.pts-a.pts||(b.GF-b.GA)-(a.GF-a.GA)||b.GF-a.GF);
+const PAGES={
+  Skuad:()=>'<p><button data-a="auto">Pilih otomatis</button> Starter: '+eleven().length+'/11</p>'+table(['Main','Nama','Posisi','Nilai','Bugar','Gol',''],S.squad.map(p=>['<input type="checkbox" data-a="xi" data-id="'+p.id+'"'+(S.xi.includes(p.id)?' checked':'')+'>',p.name,p.pos,p.r,Math.round(p.fit)+'%',p.goals,'<button data-a="sell" data-id="'+p.id+'">Jual Rp'+Math.round(p.price*.7)+'</button>'])),
+  Transfer:()=>table(['Nama','Posisi','Nilai','Harga',''],S.market.map(p=>[p.name,p.pos,p.r,'Rp'+p.price,'<button data-a="buy" data-id="'+p.id+'">Beli</button>'])),
+  Klasemen:()=>table(['#','Klub','Main','Menang','Seri','Kalah','Gol','Poin'],standings().map((t,i)=>[i+1,t.n,t.P,t.W,t.D,t.L,t.GF+':'+t.GA,t.pts])),
+  Laga:()=>{
+    if(S.round>=14)return'<p>Musim selesai. Juara: <b>'+standings()[0].n+'</b></p><button class="main" data-a="next">Mulai musim baru</button>';
+    const opp=S.table[fixtures(S.round).find(f=>f[0]===0)[1]];
+    const sel=(id,label,names)=>'<label>'+label+' <select id="'+id+'" data-a="'+id+'">'+names.map((n,i)=>'<option value="'+i+'"'+(S[id]===i?' selected':'')+'>'+n+'</option>').join('')+'</select></label>';
+    return'<p>Lawan: <b>'+opp.n+'</b> (kekuatan '+opp.str+')</p><label>Formasi <select data-a="form">'+Object.keys(F).map(k=>'<option'+(k===S.form?' selected':'')+'>'+k+'</option>').join('')+'</select></label>'+sel('ment','Mentalitas',['Bertahan','Seimbang','Menyerang'])+sel('press','Pressing',['Rendah','Sedang','Tinggi'])+'<button class="main" id="go" data-a="go">Mulai pertandingan</button><div id="score"></div><div id="log" aria-live="polite"></div>';
+  }
+};
+function render(){
+  clearInterval(timer);header();
+  $('nav').innerHTML=Object.keys(PAGES).map(k=>'<button data-tab="'+k+'"'+(k===tab?' class="on"':'')+'>'+k+'</button>').join('')+'<button data-a="reset">Karier baru</button>';
+  $('view').innerHTML=PAGES[tab]();
+}
+let armed=false;
+document.onclick=e=>{
+  const d=e.target.dataset;
+  if(d.tab){if($('go')?.disabled&&S.round<14&&tab==='Laga'&&!$('score').textContent.includes("(90'"))return;tab=d.tab;return render()}
+  const p=[...S.squad,...S.market].find(x=>x.id===d.id);
+  if(d.a==='go')return play();
+  if(d.a==='auto')auto(S);
+  else if(d.a==='buy'){if(S.money<p.price||S.squad.length>=22)return alert('Kas tidak cukup atau skuad penuh.');S.money-=p.price;S.squad.push(p);S.market=S.market.filter(x=>x!==p)}
+  else if(d.a==='sell'){if(S.squad.length<=14)return alert('Skuad minimal 14 pemain.');S.money+=Math.round(p.price*.7);S.squad=S.squad.filter(x=>x!==p);S.xi=S.xi.filter(i=>i!==p.id)}
+  else if(d.a==='next'){S.season++;S.round=0;S.table.forEach(t=>Object.assign(t,{P:0,W:0,D:0,L:0,GF:0,GA:0,pts:0}));S.squad.forEach(x=>{x.fit=100;x.goals=0});restock(S)}
+  else if(d.a==='reset'){if(!confirm('Hapus karier ini?'))return;S=fresh()}
+  else return;
+  save();render();
+};
+document.onchange=e=>{
+  const d=e.target.dataset;
+  if(d.a==='xi'){S.xi=e.target.checked?[...S.xi,d.id]:S.xi.filter(i=>i!==d.id);save();render()}
+  else if(d.a==='form'){S.form=e.target.value;auto(S);save()}
+  else if(d.a==='ment'||d.a==='press'){S[d.a]=+e.target.value;save()}
+};
+render();
+</script></body></html>
