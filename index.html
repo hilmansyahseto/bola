@@ -187,6 +187,7 @@ function explain(a,z,n){
   const runs=Z.map((q,k)=>[k,Math.hypot(q[0]-A[k][0],q[1]-A[k][1])]).filter(x=>x[1]>35&&x[0]!==to).sort((x,y)=>y[1]-x[1]).slice(0,3).map(x=>name(atk,x[0]));
   return'Langkah '+n+': '+(shot?name(atk,from)+' menembak':from===to?name(atk,from)+' menggiring bola':name(atk,from)+' mengoper ke '+name(atk,to))
     +(runs.length?'\nLari tanpa bola: '+runs.join(', '):'')
+    +(z.kapan?'\nKapan: '+z.kapan:'')
     +(shot?'':'\nBertahan: '+name(opp,near(D,z.b))+' paling dekat menekan bola');
 }
 function play(first,single){
@@ -216,7 +217,8 @@ $('load').onclick=()=>$('file').click();
 function sync(){for(const k of ['name','form','ment','wide'])$(k).value=S[k];$('opp').checked=S.opp;fields();modeUI();draw()}
 const valid=d=>d&&F[d.form]&&Array.isArray(d.players)&&d.players.length===11&&Array.isArray(d.ball)&&Array.isArray(d.steps);
 $('file').onchange=async e=>{
-  try{const d=JSON.parse(await e.target.files[0].text());if(!valid(d))throw 0;stop();S=d;sel=0;sync();store();say('Taktik dimuat.')}
+  try{const d=JSON.parse(await e.target.files[0].text());if(Array.isArray(d.koleksi)&&d.koleksi.every(valid)){showSet(d.koleksi);say('Koleksi dimuat. Pilih pola di bagian Analisis otomatis.');e.target.value='';return}
+    if(!valid(d))throw 0;stop();S=d;sel=0;sync();store();say('Taktik dimuat.')}
   catch(x){say('Berkas tidak bisa dibaca. Pilih file .json hasil ekspor.')}
   e.target.value='';
 };
@@ -356,6 +358,15 @@ $('block').onchange=e=>{S.block=e.target.value;shape()};
 $('shape').onclick=shape;
 $('mingoal').oninput=$('canblock').onchange=$('passes').oninput=()=>{$('ideas').textContent=''};
 $('predict').onclick=()=>{S.opp=$('opp').checked=true;predict();draw();store()};
+function showSet(list){
+  const box=$('ideas');box.textContent='';
+  list.forEach(d=>{
+    const b=document.createElement('button');
+    b.textContent=d.name+' ('+d.form+'). '+d.pakai;
+    b.onclick=()=>{stop();S=JSON.parse(JSON.stringify(d));sel=0;cur=0;sync();showSet(list);store();play(0)};
+    box.append(b);
+  });
+}
 let saved;try{saved=JSON.parse(localStorage.getItem('papan-taktik'))}catch(e){}
 if(valid(saved)){S=saved;sync()}else{apply();fields();modeUI()}
 document.fonts.ready.then(draw);
